@@ -170,6 +170,12 @@ Environment variables:
 | --------------- | ------------- |
 | `GRIST_API_KEY` | Grist API key |
 | `DATABASE_URL`  | Database URL  |
+| `SYNC_DATA_DISABLED` | Optional. `true` (or `1`, `yes`): every cron job stops at once, before reading the database |
+
+`SYNC_DATA_DISABLED` switches the whole sync off from the environment of the app,
+without touching `sync_cron` or `sync_documents`, e.g. during a migration. It is
+checked at the start of each run: a run already in progress goes on (use
+`sync_cron` to stop it). Remove the variable, or set it to `false`, to sync again.
 
 Locally, put them in the `.env` file at the root of the repository, e.g.
 `DATABASE_URL=postgresql://user@localhost:5432/dgcl_resultats`.
@@ -226,5 +232,5 @@ at the next run.
 
 Exit code: `0` if every table of every document is OK, `1` if a table failed,
 `2` if the configuration is wrong (API key, database URL, database
-connection, missing table, `--group` missing or not in `sync_cron`). A disabled group, or
-no enabled document, is not an error: the run logs it and stops with `0`.
+connection, missing table, `--group` missing or not in `sync_cron`). `SYNC_DATA_DISABLED`, a
+disabled group, or no enabled document, is not an error: the run logs it and stops with `0`.
