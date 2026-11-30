@@ -4,16 +4,31 @@
       "command": "*/10 * * * * python sync_data/sync_data.py --group 1"
     },
     {
-      "command": "2-59/10 * * * * python sync_data/sync_data.py --group 2"
+      "command": "1-59/10 * * * * python sync_data/sync_data.py --group 2"
     },
     {
-      "command": "4-59/10 * * * * python sync_data/sync_data.py --group 3"
+      "command": "2-59/10 * * * * python sync_data/sync_data.py --group 3"
     },
     {
-      "command": "6-59/10 * * * * python sync_data/sync_data.py --group 4"
+      "command": "3-59/10 * * * * python sync_data/sync_data.py --group 4"
     },
     {
-      "command": "8-59/10 * * * * python sync_data/sync_data.py --group 5"
+      "command": "4-59/10 * * * * python sync_data/sync_data.py --group 5"
+    },
+    {
+      "command": "5-59/10 * * * * python sync_data/sync_data.py --group 6"
+    },
+    {
+      "command": "6-59/10 * * * * python sync_data/sync_data.py --group 7"
+    },
+    {
+      "command": "7-59/10 * * * * python sync_data/sync_data.py --group 8"
+    },
+    {
+      "command": "8-59/10 * * * * python sync_data/sync_data.py --group 9"
+    },
+    {
+      "command": "9-59/10 * * * * python sync_data/sync_data.py --group 10"
     }
   ]
 }
