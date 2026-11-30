@@ -361,9 +361,18 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
+def is_sync_disabled():
+    """True if the SYNC_DATA_DISABLED environment variable is "true", "1" or "yes" (any case): every cron job stops."""
+    return os.environ.get("SYNC_DATA_DISABLED", "").strip().lower() in ("true", "1", "yes")
+
+
 def main(argv=None):
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    if is_sync_disabled():
+        log.info("SYNC_DATA_DISABLED is set: nothing to sync (cron number %s)", args.group)
+        return 0
 
     api_key = os.environ.get("GRIST_API_KEY")
     if not api_key:
