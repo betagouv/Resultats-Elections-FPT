@@ -63,7 +63,7 @@ uv run --env-file .env scripts/split-prefecture-create-docs/split_prefecture_cre
 
 | Option          | Description |
 | --------------- | ----------- |
-| `--source`      | Link or id of the source document (default: `SOURCE_DOC` in [`config.py`](config.py)) |
+| `--source`      | **Required.** Link or id of the source document: the fresh copy of the national document to split. No default, to avoid working on the wrong document |
 | `--folder`      | Grist folder of the prefecture documents (default: `1.3 DOCS PREFECTURE`) |
 | `--prefectures` | Only these prefectures, by department number: `"01,2A,971"` |
 | `--pause`       | Seconds between two copies (default: 20) |

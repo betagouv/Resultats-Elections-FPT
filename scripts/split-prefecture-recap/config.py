@@ -8,8 +8,8 @@ SERVER = "https://grist.numerique.gouv.fr"
 ORG = "dgcl"
 TIMEOUT = 60  # seconds, for each Grist API call
 
-# Source document (a fresh copy of the national document). Can be replaced with --source.
-SOURCE_DOC = "https://grist.numerique.gouv.fr/o/dgcl/aCEQUnsqk9Wb/ResultatsElectionsFPTRG-template-region"
+# Source document: no default, it must be given with --source each time
+# (the fresh copy of the national document to split).
 # Grist folder (workspace) of the prefecture documents. Can be replaced with --folder.
 TARGET_FOLDER = "1.3 DOCS PREFECTURE"
 # Name of each prefecture document: DOC_PREFIX + "<number>_<name>", e.g. Resultats_Elections_FPT_PREF_01_Ain

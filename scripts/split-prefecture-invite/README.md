@@ -68,7 +68,7 @@ uv run --env-file .env scripts/split-prefecture-invite/split_prefecture_invite.p
 
 | Option          | Description |
 | --------------- | ----------- |
-| `--source`      | Link or id of the source document (default: `SOURCE_DOC` in [`config.py`](config.py)) |
+| `--source`      | **Required.** Link or id of the source document: the fresh copy of the national document to split. No default, to avoid working on the wrong document |
 | `--folder`      | Grist folder of the prefecture documents (default: `1.3 DOCS PREFECTURE`) |
 | `--prefectures` | Only these prefectures, by department number: `"01,2A,971"` |
 | `--emails-test` | Only invite these emails, comma-separated (test, one prefecture only) |

@@ -18,6 +18,8 @@ Run `split-prefecture-recap` right after step 2 to get `docs.txt` for step 3.
 
 Before the split: make a fresh copy of the national document and use it as
 `--source`; check the `UUID` column with [`verify-data --uuid`](verify-data/README.md).
+`--source` is required by every `split-prefecture-*` script (no default): give the
+same copy to all of them, and check its name on the "copy of '…'" line before typing `yes`.
 
 Every script that writes to Grist lists what it will do and asks to type `yes`;
 `--dry-run` shows it without changing anything. None of them deletes anything.

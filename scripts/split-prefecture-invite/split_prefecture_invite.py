@@ -26,7 +26,6 @@ from config import (
     PREFECTURE_PROFILE,
     ROLE,
     SERVER,
-    SOURCE_DOC,
     TARGET_FOLDER,
     TIMEOUT,
     USERS_TABLE,
@@ -225,8 +224,8 @@ def existing_doc(context, prefecture):
 
 
 def add_common_args(parser):
-    parser.add_argument("--source", default=SOURCE_DOC,
-                        help="Link or id of the source document (default: SOURCE_DOC in config.py)")
+    parser.add_argument("--source", required=True,
+                        help="Link or id of the source document: the fresh copy of the national document to split (required, no default)")
     parser.add_argument("--folder", default=TARGET_FOLDER,
                         help=f"Grist folder of the prefecture documents (default: {TARGET_FOLDER})")
     parser.add_argument("--prefectures",
