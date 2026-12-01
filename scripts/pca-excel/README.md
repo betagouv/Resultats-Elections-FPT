@@ -4,8 +4,7 @@ Backup plan (PCA, *plan de continuité d'activité*) for the election night: if 
 prefecture document — or Grist as a whole — cannot be used, the prefectures type
 their results in an Excel workbook prepared the day before, and send it back by
 email. This script prepares the workbooks the day before. The workbooks sent
-back are checked by the DGCL in Excel, then re-imported into Grist, one
-prefecture at a time, with [`pca-reimport`](../pca-reimport/README.md).
+back are checked and validated by the DGCL in Excel.
 
 | Script | Role | Network |
 | ------ | ---- | ------- |
@@ -33,8 +32,7 @@ prefecture document = one workbook**.
 (e.g. `…_14_Calvados_2026-12-09_14h30.xlsx`), one per department with at least
 one scrutin. The date and hour are the start of the run, the same for every
 workbook of one generation: they tell the versions apart (3/12, 9/12, 10/12 in
-the evening). The prefectures only add text after them (first name, `_envoi2`…);
-the re-import reads the department number right after the prefix.
+the evening). The prefectures only add `_envoi2`, `_envoi3`… after them.
 
 - **Mode d'emploi**: instructions aligned on the PCA page (deadlines, sending
   rhythm, PV named exactly like the *Scrutin* column), counters
@@ -60,8 +58,7 @@ Two **grey columns reserved to the DGCL** sit before *ID Grist* in the CST, CCP 
 CAP sheets: *Validation DGCL* (`Oui` / `Non`, prefilled with `Oui` when
 `Validation_DGCL` is already ticked in Grist), *Commentaire DGCL* and
 *Horodatage validation DGCL*. The DGCL
-agents fill them when they check a workbook against its PV; only the rows
-validated there are re-imported by [`pca-reimport`](../pca-reimport/README.md).
+agents fill them when they check a workbook against its PV.
 
 **Values already typed in Grist are prefilled** in the yellow cells, so the
 prefecture only completes or corrects them: *Absence de candidat*, *Vote
@@ -74,9 +71,8 @@ comment is not prefilled.
 
 The sheets are protected without password (to avoid accidental changes).
 
-Each row carries the Grist `UUID` of the scrutin: the key of the re-import, the
-same in every document (see [`sync_data`](../sync_data/README.md)). `Scrutin`
-(unique too) is the fallback key when `UUID` is empty.
+Each row carries the Grist `UUID` of the scrutin, the same in every document
+(see [`sync_data`](../sync_data/README.md)), and its Grist row id.
 
 ## Requirements
 
@@ -156,9 +152,8 @@ Open 2 or 3 workbooks and compare the number of scrutins with Grist.
 
 There is no automatic consolidation: the DGCL collects the workbooks and the PV
 from the PCA mailboxes and validates each scrutin against its PV in the DGCL
-columns, in one consolidation file per department. According to the PCA, the
-return to Grist is out of its scope and handled separately; when it is done, [`pca-reimport`](../pca-reimport/README.md) writes the validated results
-of one workbook into its prefecture document.
+columns, in one consolidation file per department. Bringing the data back into
+Grist is out of the scope of the PCA and of this script.
 
 Exit codes: `0` OK, `1` some documents failed, `2` error (API key, source,
 file, structure of the document).

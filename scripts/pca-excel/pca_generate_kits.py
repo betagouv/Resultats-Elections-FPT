@@ -112,12 +112,12 @@ def write_tracking(rows, path):
     ws.title = "Suivi départements"
     # A N° · B Département · C Fichier · D CST attendus · E CCP attendus · F CAP attendus · G Fichier J-1 envoyé
     # H Statut · I CST saisis · J CST complets (formule) · K CCP saisis · L CAP saisis · M Dernier fichier reçu
-    # N Anomalies · O PV reçus · P Noms de PV à corriger · Q Relance(s) · R Réimporté · S Contact
-    # T Commentaire · U Lien du document local · V Mode
+    # N Anomalies · O PV reçus · P Noms de PV à corriger · Q Relance(s) · R Contact
+    # S Commentaire · T Lien du document local · U Mode
     headers = ["N°", "Département", "Fichier envoyé à J-1", "CST attendus", "CCP attendus", "CAP attendus",
                "Fichier J-1 envoyé (Oui/Non)", "Statut", "CST saisis", "CST complets", "CCP saisis", "CAP saisis",
                "Dernier fichier reçu (heure)", "Anomalies", "PV reçus", "Noms de PV à corriger",
-               "Relance(s)", "Réimporté dans Grist", "Contact préfecture",
+               "Relance(s)", "Contact préfecture",
                "Commentaire", "Lien du document local", "Mode (Grist / PCA local / PCA global)"]
     for i, header in enumerate(headers, start=1):
         cell = ws.cell(row=1, column=i, value=header)
@@ -125,7 +125,7 @@ def write_tracking(rows, path):
         cell.fill = HEADER
         cell.alignment = Alignment(wrap_text=True, vertical="center")
     status = DataValidation(type="list", allow_blank=True,
-                            formula1='"Non reçu,Reçu,Contrôlé OK,Contrôlé – anomalies,Réimporté"')
+                            formula1='"Non reçu,Reçu,Contrôlé OK,Contrôlé – anomalies"')
     yes_no = DataValidation(type="list", formula1='"Oui,Non"', allow_blank=True)
     mode = DataValidation(type="list", allow_blank=True, formula1='"Grist,PCA local,PCA global"')
     for validation in (status, yes_no, mode):
@@ -135,15 +135,14 @@ def write_tracking(rows, path):
                   "Non", "Non reçu", 0, f'=IF(I{r}>=D{r},"Oui","Non")', 0, 0]
         for i, value in enumerate(values, start=1):
             ws.cell(row=r, column=i, value=value)
-        ws.cell(row=r, column=21, value=row.get("link") or None)
-        ws.cell(row=r, column=22, value="Grist")
+        ws.cell(row=r, column=20, value=row.get("link") or None)
+        ws.cell(row=r, column=21, value="Grist")
         yes_no.add(ws.cell(row=r, column=7))
         status.add(ws.cell(row=r, column=8))
-        yes_no.add(ws.cell(row=r, column=18))
-        mode.add(ws.cell(row=r, column=22))
+        mode.add(ws.cell(row=r, column=21))
     last = len(rows) + 1
     ws.conditional_formatting.add(f"H2:H{last}", FormulaRule(formula=['H2="Non reçu"'], fill=RED))
-    ws.conditional_formatting.add(f"H2:H{last}", FormulaRule(formula=['OR(H2="Contrôlé OK",H2="Réimporté")'],
+    ws.conditional_formatting.add(f"H2:H{last}", FormulaRule(formula=['H2="Contrôlé OK"'],
                                                              fill=GREEN))
     ws.conditional_formatting.add(f"H2:H{last}", FormulaRule(formula=['OR(H2="Reçu",H2="Contrôlé – anomalies")'],
                                                              fill=AMBER))
@@ -151,7 +150,7 @@ def write_tracking(rows, path):
     ws.conditional_formatting.add(f"J2:J{last}", FormulaRule(formula=['J2="Non"'], fill=RED))
     ws.freeze_panes = "C2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{last}"
-    for i, width in enumerate([6, 26, 30, 9, 9, 9, 12, 20, 9, 10, 9, 9, 14, 10, 9, 14, 12, 12, 30, 40, 45, 16],
+    for i, width in enumerate([6, 26, 30, 9, 9, 9, 12, 20, 9, 10, 9, 9, 14, 10, 9, 14, 12, 30, 40, 45, 16],
                               start=1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
@@ -169,18 +168,17 @@ def write_tracking(rows, path):
         ("Reçus, à contrôler", f'=COUNTIF({sd}H2:H{last},"Reçu")'),
         ("Contrôlés OK", f'=COUNTIF({sd}H2:H{last},"Contrôlé OK")'),
         ("Contrôlés avec anomalies", f'=COUNTIF({sd}H2:H{last},"Contrôlé – anomalies")'),
-        ("Réimportés dans Grist", f'=COUNTIF({sd}H2:H{last},"Réimporté")'),
         ("PV reçus (total)", f"=SUM({sd}O2:O{last})"),
         ("Taux de retour (au moins un fichier reçu)", "=IF(B3=0,0,1-B6/B3)"),
-        ("Départements en PCA (local ou global)", f'=COUNTIF({sd}V2:V{last},"PCA*")'),
+        ("Départements en PCA (local ou global)", f'=COUNTIF({sd}U2:U{last},"PCA*")'),
     ]
     for i, (label, formula) in enumerate(indicators, start=3):
         board.cell(row=i, column=1, value=label)
         board.cell(row=i, column=2, value=formula).font = Font(bold=True)
     board["A4"].font = Font(bold=True, color=BLUE)
-    board["B12"].number_format = "0%"
-    board["A15"] = ("Tenir à jour à la main les colonnes H à R de « Suivi départements » au fil des fichiers et des PV "
-                    "reçus, des contrôles DGCL et des réimports.")
+    board["B11"].number_format = "0%"
+    board["A15"] = ("Tenir à jour à la main les colonnes H à Q de « Suivi départements » au fil des fichiers et des PV "
+                    "reçus et des contrôles DGCL.")
     board["A15"].font = Font(italic=True, color="666666")
 
     log_sheet = wb.create_sheet("Journal de crise")

@@ -23,18 +23,18 @@ SCRUTIN_TABLES = {  # scrutin type -> Grist table (also the order of the sheets)
     "CAP": "Table_scrutins_CAP",
 }
 COL_SCRUTIN = "Scrutin"  # name of the scrutin, unique: fallback key when UUID is empty
-COL_UUID = "UUID"  # row UUID (trigger formula), unique across documents: key of the re-import
+COL_UUID = "UUID"  # row UUID (trigger formula), unique across documents
 COL_ORGANIZER = "Collectivite_organisatrice"  # Ref:Table_collectivites
 COL_DEPARTMENT = "Collectivite_organisatrice__Prefecture"  # Ref:Referentiel_departements, filters the rows
 COL_ORGANIZER_NAME = "Collectivite_organisatrice__Nom_de_collectivite"  # fallback for the organizer name
 COL_CAP_TYPE = "Type_de_CAP"
 COL_VALIDATE_PREF = "Validation_prefecture"
-COL_VALIDATE_DGCL = "Validation_DGCL"  # Bool: prefilled in the workbooks, re-imported from the DGCL checks
+COL_VALIDATE_DGCL = "Validation_DGCL"  # Bool: prefilled in the workbooks
 
 # --- Files ---------------------------------------------------------------
 
-# Name of each workbook: <FILE_PREFIX>_<number>_<name>_<generation stamp>.xlsx (the department is read from it on
-# return; the stamp, same for every workbook of one run, tells the versions apart)
+# Name of each workbook: <FILE_PREFIX>_<number>_<name>_<generation stamp>.xlsx (the stamp, same for every
+# workbook of one run, tells the versions apart)
 FILE_PREFIX = "PCA_NE_PAS_UTILISER_SAUF_CONSIGNE_DGCL"
 FILE_STAMP_FORMAT = "%Y-%m-%d_%Hh%M"  # e.g. 2026-12-09_14h30, also the name of the output folder
 TEMPLATE_ROWS = 30  # empty rows of the blank template
