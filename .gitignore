@@ -367,3 +367,6 @@ scripts/add-national-pj-to-pref/*.txt
 # Python
 __pycache__/
 *.py[cod]
+
+# PCA: generated workbooks and Grist copies (election data)
+scripts/pca-excel/output/
