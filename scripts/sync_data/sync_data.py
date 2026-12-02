@@ -20,12 +20,10 @@ from psycopg.types.json import Jsonb
 
 from config import (
     COL_DEPARTMENT,
-    COL_DEPT_NUMBER,
     DATETIME_COLUMNS,
     DB_CONNECT_TIMEOUT,
     DB_TABLE_PREFIX,
     DEFAULT_UUID_COLUMN,
-    DEPARTMENTS_TABLE,
     PAUSE_SECONDS,
     PREFECTURE_DOC_PREFIX,
     SERVER,
@@ -219,36 +217,20 @@ def department_in_doc_name(name):
     return name[len(PREFECTURE_DOC_PREFIX):].split("_", 1)[0]
 
 
-def load_document_info(session, doc_id, cache):
-    """Name of the document and {row id: number} of its Referentiel_departements, read once per run."""
-    if doc_id not in cache:
-        name = fetch_doc_name(session, doc_id)
-        numbers = {record["id"]: record["fields"].get(COL_DEPT_NUMBER)
-                   for record in fetch_records(session, doc_id, DEPARTMENTS_TABLE)}
-        cache[doc_id] = (name, numbers)
-    return cache[doc_id]
+def check_document(session, doc_id, department, cache):
+    """Raise ValueError if sync_documents points the department to the document of another department.
 
-
-def check_document(session, doc_id, department, grist_department_id, cache):
-    """Raise ValueError if sync_documents points the department to the wrong document or the wrong filter.
-
-    Each prefecture document is a full copy of the national document: a wrong doc_id or grist_department_id
-    returns the outdated rows of another department, with no error. Checked before the tables of the department:
-    - the name of a prefecture document must hold the department number (Resultats_Elections_FPT_PREF_<number>_…);
-    - grist_department_id must be the row of the department in Referentiel_departements.
+    Each prefecture document is a full copy of the national document: a wrong doc_id returns the outdated rows
+    of another department, with no error. The name of a prefecture document must hold the department number
+    (Resultats_Elections_FPT_PREF_<number>_…). The name is read once per document and per run.
     """
-    name, numbers = load_document_info(session, doc_id, cache)
+    if doc_id not in cache:
+        cache[doc_id] = fetch_doc_name(session, doc_id)
+    name = cache[doc_id]
     in_name = department_in_doc_name(name)
     if in_name is not None and in_name.upper() != department.strip().upper():
         raise ValueError(f"doc_id {doc_id} is the document of department {in_name} ({name}), "
                          f"not of {department}: fix doc_id in {SYNC_DOCUMENTS_TABLE}")
-    number = numbers.get(grist_department_id)
-    if number is None:
-        raise ValueError(f"grist_department_id {grist_department_id} not found in {DEPARTMENTS_TABLE} "
-                         f"of document {name}: fix it in {SYNC_DOCUMENTS_TABLE}")
-    if str(number).strip().upper() != department.strip().upper():
-        raise ValueError(f"grist_department_id {grist_department_id} is department {number} in "
-                         f"{DEPARTMENTS_TABLE}, not {department}: fix it in {SYNC_DOCUMENTS_TABLE}")
 
 
 # --- Rows ----------------------------------------------------------------------
@@ -374,7 +356,7 @@ def sync_all_documents(session, database_url, tables, docs, uuid_column, cron_gr
     failures = 0
     conn = None
     stopped = False
-    doc_cache = {}  # doc_id -> (name, Referentiel_departements numbers), read once per run
+    doc_cache = {}  # doc_id -> document name, read once per run
     try:
         for index, department in enumerate(departments, start=1):
             if stopped:
@@ -383,7 +365,7 @@ def sync_all_documents(session, database_url, tables, docs, uuid_column, cron_gr
             pause(PAUSE_SECONDS, f"department {department}")
             log.info("[%d/%d] department %s (cron number %s)", index, len(departments), department, cron_group)
             try:
-                check_document(session, doc_id, department, grist_department_id, doc_cache)
+                check_document(session, doc_id, department, doc_cache)
             except (requests.RequestException, ValueError, KeyError) as exc:
                 reason = describe_error(exc)
                 log.error("  department %s skipped: %s (previous data kept)", department, reason)

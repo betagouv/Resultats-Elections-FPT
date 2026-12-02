@@ -19,10 +19,6 @@ TABLES = {
 DEFAULT_UUID_COLUMN = "UUID"  # identifies the row, stored in the `uuid` column
 COL_DEPARTMENT = "Collectivite_organisatrice__Prefecture"  # Ref:Referentiel_departements, used to filter the rows
 
-# Departments table, read to check that grist_department_id points to the department of sync_documents
-DEPARTMENTS_TABLE = "Referentiel_departements"
-COL_DEPT_NUMBER = "Numero"  # "01", "2A", "971"…
-
 # Name of the prefecture documents created by split-prefecture-create-docs: PREFECTURE_DOC_PREFIX + "<number>_<name>",
 # e.g. Resultats_Elections_FPT_PREF_01_Ain. The number in the name must be the department of sync_documents.
 # Documents with another name (e.g. the national document, shared by several departments) are not checked.
