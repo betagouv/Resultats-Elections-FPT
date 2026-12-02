@@ -20,11 +20,14 @@ from psycopg.types.json import Jsonb
 
 from config import (
     COL_DEPARTMENT,
+    COL_DEPT_NUMBER,
     DATETIME_COLUMNS,
     DB_CONNECT_TIMEOUT,
     DB_TABLE_PREFIX,
     DEFAULT_UUID_COLUMN,
+    DEPARTMENTS_TABLE,
     PAUSE_SECONDS,
+    PREFECTURE_DOC_PREFIX,
     SERVER,
     SYNC_CRON_TABLE,
     SYNC_DOCUMENTS_TABLE,
@@ -150,6 +153,12 @@ def fetch_records(session, doc_id, table, filters=None):
     return response.json()["records"]
 
 
+def fetch_doc_name(session, doc_id):
+    response = session.get(f"{SERVER}/api/docs/{doc_id}", timeout=TIMEOUT)
+    response.raise_for_status()
+    return response.json()["name"]
+
+
 def describe_error(exc):
     if isinstance(exc, requests.HTTPError):
         return f"HTTP {exc.response.status_code}: {exc.response.text[:200]}"
@@ -195,6 +204,51 @@ def to_postgres(value, column_type):
     if column_type in ("double precision", "real", "numeric"):
         return float(value) if is_number(value) else None
     return value if isinstance(value, str) else str(value)  # text
+
+
+# --- Document checks -----------------------------------------------------------
+
+
+def department_in_doc_name(name):
+    """Department number in the name of a prefecture document, None for another document.
+
+    Resultats_Elections_FPT_PREF_2A_Corse_du_Sud -> "2A"; the national document -> None.
+    """
+    if not name.startswith(PREFECTURE_DOC_PREFIX):
+        return None
+    return name[len(PREFECTURE_DOC_PREFIX):].split("_", 1)[0]
+
+
+def load_document_info(session, doc_id, cache):
+    """Name of the document and {row id: number} of its Referentiel_departements, read once per run."""
+    if doc_id not in cache:
+        name = fetch_doc_name(session, doc_id)
+        numbers = {record["id"]: record["fields"].get(COL_DEPT_NUMBER)
+                   for record in fetch_records(session, doc_id, DEPARTMENTS_TABLE)}
+        cache[doc_id] = (name, numbers)
+    return cache[doc_id]
+
+
+def check_document(session, doc_id, department, grist_department_id, cache):
+    """Raise ValueError if sync_documents points the department to the wrong document or the wrong filter.
+
+    Each prefecture document is a full copy of the national document: a wrong doc_id or grist_department_id
+    returns the outdated rows of another department, with no error. Checked before the tables of the department:
+    - the name of a prefecture document must hold the department number (Resultats_Elections_FPT_PREF_<number>_…);
+    - grist_department_id must be the row of the department in Referentiel_departements.
+    """
+    name, numbers = load_document_info(session, doc_id, cache)
+    in_name = department_in_doc_name(name)
+    if in_name is not None and in_name.upper() != department.strip().upper():
+        raise ValueError(f"doc_id {doc_id} is the document of department {in_name} ({name}), "
+                         f"not of {department}: fix doc_id in {SYNC_DOCUMENTS_TABLE}")
+    number = numbers.get(grist_department_id)
+    if number is None:
+        raise ValueError(f"grist_department_id {grist_department_id} not found in {DEPARTMENTS_TABLE} "
+                         f"of document {name}: fix it in {SYNC_DOCUMENTS_TABLE}")
+    if str(number).strip().upper() != department.strip().upper():
+        raise ValueError(f"grist_department_id {grist_department_id} is department {number} in "
+                         f"{DEPARTMENTS_TABLE}, not {department}: fix it in {SYNC_DOCUMENTS_TABLE}")
 
 
 # --- Rows ----------------------------------------------------------------------
@@ -243,6 +297,13 @@ def store_rows(conn, scrutin_type, columns, department, rows, synced_at):
     existing = {uuid for (uuid,) in conn.execute(
         sql.SQL("SELECT uuid FROM {} WHERE department = %s").format(table), (department,)
     )}
+
+    # Grist returned nothing while rows are stored: most likely a wrong doc_id or grist_department_id in
+    # sync_documents, or rows deleted by mistake in Grist. Fail instead of deleting every row of the department.
+    if not rows and existing:
+        raise ValueError(f"Grist returned no row for department {department}, but {len(existing)} are stored: "
+                         f"nothing deleted (check doc_id and grist_department_id in {SYNC_DOCUMENTS_TABLE}, "
+                         f"and the rows in Grist)")
 
     # Every row is written with the new synced_at: insert, or update if the uuid already exists.
     names = list(columns)
@@ -313,6 +374,7 @@ def sync_all_documents(session, database_url, tables, docs, uuid_column, cron_gr
     failures = 0
     conn = None
     stopped = False
+    doc_cache = {}  # doc_id -> (name, Referentiel_departements numbers), read once per run
     try:
         for index, department in enumerate(departments, start=1):
             if stopped:
@@ -320,6 +382,19 @@ def sync_all_documents(session, database_url, tables, docs, uuid_column, cron_gr
             doc_id, group, grist_department_id = docs[department]
             pause(PAUSE_SECONDS, f"department {department}")
             log.info("[%d/%d] department %s (cron number %s)", index, len(departments), department, cron_group)
+            try:
+                check_document(session, doc_id, department, grist_department_id, doc_cache)
+            except (requests.RequestException, ValueError, KeyError) as exc:
+                reason = describe_error(exc)
+                log.error("  department %s skipped: %s (previous data kept)", department, reason)
+                try:
+                    conn = reconnect_if_needed(conn, database_url)
+                except psycopg.Error as db_exc:
+                    log.error("  cannot connect to the database: %s", db_exc)
+                for scrutin_type in TABLES.values():
+                    write_sync_log(conn, department, scrutin_type, "error", reason)
+                failures += len(TABLES)
+                continue
             for grist_table, scrutin_type in TABLES.items():
                 pause(TABLE_PAUSE_SECONDS, f"table {scrutin_type}")
                 try:
