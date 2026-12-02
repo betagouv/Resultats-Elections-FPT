@@ -65,9 +65,18 @@ prefecture only completes or corrects them: *Absence de candidat*, *Vote
 électronique*, *Avec liste commune* (`Avec_liste_commune`) and *Divergence PV*
 (`Avec_divergence_PV`) as `Oui` / `Non`, registered voters, votes, blank and null ballots,
 votes per union, gender data (`Pourcentage_de_femmes` / `_d_hommes`, elected
-members). *PV envoyé* is `Oui` when the PV is already attached in Grist
-(`Le_PV_du_scrutin_est_importe`, or `Proces_Verbal` in older documents). The
-comment is not prefilled.
+members). The comment is not prefilled.
+
+Two PV columns tell apart the PV attached in Grist before the PCA and the PV
+sent by email during the PCA:
+
+- *PV importé sur Grist* (grey, locked): `Oui` / `Non`, read from the Grist
+  checkbox `Le_PV_du_scrutin_est_importe`. Empty on the extra rows (scrutin
+  missing from Grist).
+- *PV envoyé par mail* (yellow, `Oui` / `Non` list, empty at first): set by the
+  prefecture when it sends the PV by email.
+
+The *Contrôle* column shows « PV non envoyé » when neither column is `Oui`.
 
 The sheets are protected without password (to avoid accidental changes).
 

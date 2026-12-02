@@ -56,29 +56,20 @@ UNIONS = [
 NUMBERS = ["Inscrits", "Votants", "Blancs", "Nuls", "Exprimes"] + [code for code, _ in UNIONS]
 YES_NO_FIELDS = ["Absence_de_candidat", "Vote_electronique", "Avec_liste_commune", "Avec_divergence_PV"]  # Grist Bool columns, "Oui" / "Non" in the workbook
 GRIST_COLUMN = {"Femmes": "Pourcentage_de_femmes", "Hommes": "Pourcentage_d_hommes"}  # workbook key -> Grist column
-PV_COLUMNS = ["Le_PV_du_scrutin_est_importe", "Proces_Verbal"]  # Bool, or Attachments (["L", id, …])
+PV_COLUMN = "Le_PV_du_scrutin_est_importe"  # Grist Bool: ticked when the PV is attached in Grist
 
 
 def pv_in_grist(row):
-    """True if the PV of the scrutin is already attached in Grist."""
-    flag = row.get(PV_COLUMNS[0])
-    if flag is not None:
-        return bool(flag)
-    attachments = row.get(PV_COLUMNS[1])
-    if isinstance(attachments, str) and attachments.startswith("["):  # .grist file: stored as JSON text
-        try:
-            attachments = json.loads(attachments)
-        except ValueError:
-            return False
-    return isinstance(attachments, (list, tuple)) and len(attachments) > 1
+    """True if the PV of the scrutin was already imported in Grist (before the PCA)."""
+    return bool(row.get(PV_COLUMN))
 
 
 def grist_value(row, key):
     """Value already typed in Grist for a yellow cell of the workbook (None if empty)."""
     if key in YES_NO_FIELDS:
         return "Oui" if row.get(key) else "Non"
-    if key == "PV_envoye":
-        return "Oui" if pv_in_grist(row) else None
+    if key == "PV_importe_grist":
+        return "Oui" if pv_in_grist(row) else "Non"
     value = row.get(GRIST_COLUMN.get(key, key))
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -87,7 +78,7 @@ def grist_value(row, key):
 
 # --- Workbook columns ------------------------------------------------------------
 # (key, Excel header, kind) — kind: "id" / "txt" = prefilled and locked, "yes_no" = list, "int" = number typed,
-# "total" / "check" = formulas, "free" = free text,
+# "total" / "check" = formulas, "free" = free text, "grist_flag" = Oui / Non read from Grist, locked,
 # "dgcl_yes_no" / "dgcl_free" = grey columns reserved to the DGCL agents (validation and comment),
 # "stamp" / "dgcl_stamp" = timestamps set once by a formula (see stamp_formula)
 DGCL_COLUMNS = [
@@ -116,7 +107,8 @@ def result_columns(scrutin_type):
     cols += [(code, f"Voix {label}", "int") for code, label in UNIONS]
     cols += [
         ("TOTAL", "Total des voix (calculé)", "total"),
-        ("PV_envoye", "PV envoyé", "yes_no"),
+        ("PV_importe_grist", "PV importé sur Grist (avant le PCA, non modifiable)", "grist_flag"),
+        ("PV_envoye_mail", "PV envoyé par mail", "yes_no"),
         ("Avec_divergence_PV", "Divergence PV", "yes_no"),
         ("Controle", "Contrôle (automatique)", "check"),
         ("Commentaire", "Commentaire préfecture", "free"),
@@ -176,7 +168,7 @@ def check_formula(letters, row, scrutin_type):
         f'&IF({c("Blancs")}+{c("Nuls")}+{c("Exprimes")}<>{c("Votants")},"Blancs + nuls + exprimés ≠ votants. ","")'
         f'&IF({c("TOTAL")}<>{c("Exprimes")},"Total des voix ≠ exprimés. ","")'
         f'&IF(COUNT({c("Inscrits")},{c("Votants")},{c("Blancs")},{c("Nuls")},{c("Exprimes")})<5,"Champ obligatoire vide. ","")'
-        f'&IF({c("PV_envoye")}<>"Oui","PV non envoyé. ","")'
+        f'&IF(AND({c("PV_importe_grist")}<>"Oui",{c("PV_envoye_mail")}<>"Oui"),"PV non envoyé. ","")'
     )
     no_candidate = (
         f'IF(AND({c("Inscrits")}>0,COUNT({c("Votants")},{c("Blancs")},{c("Nuls")},{c("Exprimes")},{unions})=0),'
@@ -235,6 +227,12 @@ def fill_sheet(ws, columns, rows, scrutin_type=None, empty_rows=0, extra_rows=0)
                 cell.fill = GREY
                 # Empty rows: the prefecture may type a missing scrutin (name, organizer), never an ID or UUID
                 cell.protection = LOCKED if source or kind == "id" else UNLOCKED
+            elif kind == "grist_flag":
+                # PV already imported in Grist before the PCA: shown, never changed by the prefecture
+                cell.value = grist_value(source, key) if source else None
+                cell.fill = GREY
+                cell.protection = LOCKED
+                cell.alignment = Alignment(horizontal="center")
             elif kind == "total":
                 cell.value = f"=SUM({letters[UNIONS[0][0]]}{r}:{letters[UNIONS[-1][0]]}{r})"
                 cell.fill = GREY
@@ -268,7 +266,7 @@ def fill_sheet(ws, columns, rows, scrutin_type=None, empty_rows=0, extra_rows=0)
     for i, (key, _, kind) in enumerate(columns, start=1):
         ws.column_dimensions[get_column_letter(i)].width = (
             45 if key in (COL_SCRUTIN, "Collectivite") else 40 if kind == "check" else 30 if kind in ("free", "dgcl_free")
-            else 18 if kind in ("stamp", "dgcl_stamp") else 13)
+            else 18 if kind in ("stamp", "dgcl_stamp", "grist_flag") else 13)
     ws.column_dimensions[letters["id"]].width = 10
     ws.column_dimensions[letters[COL_UUID]].width = 38
 
@@ -334,7 +332,7 @@ def instructions_sheet(ws, department_label, counts, row_counts):
         ("Comment remplir", "bold"),
         ("1. PRIORITÉ AUX CST : saisissez d'abord tous les CST (onglet CST), puis les CCP et les CAP.", None),
         ("2. Un onglet par type de scrutin (CST, CCP, CAP). Chaque ligne est un scrutin de votre département, déjà inscrit.", None),
-        ("3. Les valeurs déjà saisies dans Grist (inscrits, votants, voix, carence, vote électronique, liste commune, divergence PV) sont reprises dans les cases jaunes : vérifiez-les et complétez, sans les ressaisir. « PV envoyé » est à « Oui » si le PV est déjà joint dans Grist.", None),
+        ("3. Les valeurs déjà saisies dans Grist (inscrits, votants, voix, carence, vote électronique, liste commune, divergence PV) sont reprises dans les cases jaunes : vérifiez-les et complétez, sans les ressaisir. La colonne grise « PV importé sur Grist » indique si le PV était déjà joint dans Grist avant le PCA : elle n'est pas modifiable.", None),
         ("4. Ne remplissez que les cases jaunes. Ne supprimez pas de ligne, ne modifiez pas les scrutins existants, n'ajoutez pas de colonne, ne renommez pas les onglets.", None),
         ("5. Un scrutin manque ? Saisissez-le dans une des lignes vides en bas de l'onglet : nom du scrutin (ex. « CST par Commune de Caen - 14 »), type de CAP pour les CAP, les résultats, puis la collectivité organisatrice (avant-dernière colonne). Expliquez l'ajout dans « Commentaire préfecture ».", None),
         ("6. Recopiez les chiffres dans l'ordre du PV : Inscrits → Votants → Blancs → Nuls → Exprimés → voix par organisation syndicale.", None),
@@ -359,7 +357,7 @@ def instructions_sheet(ws, department_label, counts, row_counts):
         ("   CST par CC LIEUVIN PAYS D'AUGE - 27.pdf   ·   CAP B par CDG 14 - 14.pdf", "code"),
         ("• Deuxième envoi d'un même PV : ajoutez « _envoi2 » à la fin du nom.", None),
         ("• Envoyez-les à la même boîte que le fichier — objet : « PCA PV – <nom du scrutin> ». 10 Mo de pièces jointes au maximum par mail.", None),
-        ("• Mettez « Oui » dans la colonne « PV envoyé ». Les PV passent APRÈS les résultats : n'attendez jamais les PV pour envoyer le fichier.", None),
+        ("• Mettez « Oui » dans la colonne « PV envoyé par mail ». Les PV passent APRÈS les résultats : n'attendez jamais les PV pour envoyer le fichier.", None),
     ]
     for i, (text, style) in enumerate(lines, start=1):
         cell = ws.cell(row=i, column=1, value=text)
