@@ -14,7 +14,10 @@ the split; each script has its own README.
 | 5 | Recap: links, users, invited users, `docs.txt` | [`split-prefecture-recap`](split-prefecture-recap/README.md) | no |
 | 6 | Sync the prefecture documents (fill `sync_documents` with `doc_id` and `grist_department_id` from the recap) | [`sync_data`](sync_data/README.md) | no (reads Grist) |
 
-Run `split-prefecture-recap` right after step 2 to get `docs.txt` for step 3.
+Run `split-prefecture-recap` right after step 2 to get `docs.txt` for step 3, then
+[`split-prefecture-check-copies`](split-prefecture-check-copies/README.md) (read-only):
+it compares the row counts of every table between the source and each copy. Fix
+every prefecture that is not `OK` before step 4.
 
 Before the split: make a fresh copy of the national document and use it as
 `--source`; check the `UUID` column with [`verify-data --uuid`](verify-data/README.md).
