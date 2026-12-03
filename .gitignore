@@ -367,3 +367,6 @@ scripts/add-national-pj-to-pref/*.txt
 # Python
 __pycache__/
 *.py[cod]
+
+# Split by prefecture: recap and doc ids (links of all the prefecture documents)
+scripts/split-prefecture-recap/output/
