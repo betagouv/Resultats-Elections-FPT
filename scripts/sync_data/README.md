@@ -64,6 +64,23 @@ each document in `sync_documents.grist_department_id`, next to its department.
 `Referentiel_departements` itself is not read: the row id is visible in Grist,
 in the `id` column of `Referentiel_departements`.
 
+### Document check
+
+Each prefecture document is a full copy of the national document: a wrong
+`doc_id` in `sync_documents` would not fail, it would fetch the outdated rows of
+another department. Before the tables of a department, the sync checks that the
+name of a prefecture document holds the department number
+(`Resultats_Elections_FPT_PREF_<number>_…`, `PREFECTURE_DOC_PREFIX` in
+[`config.py`](config.py)). Documents with another name, such as the national
+document shared by several departments, are not checked.
+
+If the number does not match, the department is skipped: its rows from the
+previous run are kept, and an error is written in `sync_log` for each of its
+tables. The name is read once per document and per run (1 Grist call).
+
+Do not rename the prefecture documents: a document whose name no longer holds
+its department number is not synced.
+
 ### Incremental sync
 
 - the Grist document id is not stored in the resultats tables: the rows are
@@ -80,7 +97,12 @@ in the `id` column of `Referentiel_departements`.
 - if the database connection is lost (restart…), the table in progress fails
   and the next one reconnects;
 - if a table returns rows but none has a UUID (column missing or renamed), the
-  table fails instead of deleting all its rows.
+  table fails instead of deleting all its rows;
+- if Grist returns no row for a department while rows of this department are
+  stored, the table fails and nothing is deleted: this is most likely a wrong
+  `doc_id` or `grist_department_id`, or rows deleted by mistake in Grist. If the
+  department really has no more scrutin of this type, delete its rows by hand
+  (`DELETE FROM resultats_cap WHERE department = '01'`).
 
 Rows without UUID, or with a UUID already used in the same document, are
 skipped and logged.
@@ -147,8 +169,10 @@ rows left out stay in PostgreSQL as they were, with their old `synced_at`.
 
 A department can only be in a group that exists in `sync_cron`.
 
-A wrong `grist_department_id` fetches the rows of another department, or none:
-check it in Grist.
+A wrong `doc_id` is detected before the sync (see
+[Document check](#document-check)): the department is skipped and the error is
+written in `sync_log`. A wrong `grist_department_id` fetches the rows of
+another department, or none: check it in Grist.
 
 ### Cron groups
 
