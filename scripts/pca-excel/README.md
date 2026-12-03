@@ -36,15 +36,32 @@ the evening). The prefectures only add `_envoi2`, `_envoi3`… after them.
 
 - **Mode d'emploi**: instructions aligned on the PCA page (deadlines, sending
   rhythm, PV named exactly like the *Scrutin* column), counters
-  (`CST saisis : x / y`);
-- **CST, CCP, CAP**: one row per scrutin. *Scrutin* first (frozen with the
-  header row), then the type of CAP; grey locked columns *ID Grist*,
-  *Collectivité organisatrice* and `UUID` at the end; yellow input columns,
-  total and check columns computed by formulas (same rules as the `CC_*`
-  columns in Grist). After the scrutins, **20 empty rows** (`EXTRA_ROWS`) where
-  the prefecture can type a scrutin missing from Grist (name, collectivité, type
-  of CAP; no id, no `UUID`);
-- **CST données genrées**.
+  (`CST saisis : x / y`), contacts: *support métier* = the mailbox of the DGCL
+  group of the department (column `email_groupe` of `Referentiel_departements`,
+  « à compléter » and a warning if empty) and *support technique*
+  (`SUPPORT_TECH_EMAIL`, same for everyone). The height of each row is set from
+  the length of its text (LibreOffice and Excel do not adjust it), and rows and
+  columns can be resized although the sheet is protected;
+- **CST, CCP, CAP**: one row per scrutin. *Collectivité organisatrice* first
+  (frozen with the header row), then *Type de collectivité (sigle)* (read from
+  `Type_de_collectivite` → `Referentiel_types_collectivites.Sigle`, locked;
+  empty if the column is missing) and the type of CAP; yellow input columns
+  (unions in alphabetical order, DIVERS last, labels as in Grist: CFE-CGC for
+  the column `CGC`), total and check columns computed by formulas (same rules
+  as the `CC_*` columns in Grist); *Scrutin*, *ID Grist* and `UUID` at the end.
+  After the scrutins, **20 empty rows** (`EXTRA_ROWS`) where the prefecture can
+  type a scrutin missing from Grist (collectivité, type, type of CAP, name; no
+  id, no `UUID`);
+- **CST données genrées**: same layout; percentages of women and men accept
+  decimals and their *Contrôle* checks that they add up to 100.
+
+*Contrôle* shows `OK` or the list of inconsistencies. For a scrutin with no
+candidate (*Absence de candidat* = `Oui`): `OK (carence)` when only the
+registered voters are typed and the PV is in Grist or sent by email, « PV
+carence à envoyer » when the PV is missing, « Carence : saisir uniquement les
+inscrits » otherwise. No file is to be sent with an active check: the
+prefecture corrects the data, comments and sets *Divergence PV* (instruction
+10).
 
 Two **timestamps** are set by formula: *Horodatage saisie préfecture* (when
 *Contrôle* leaves *À saisir*) and *Horodatage validation DGCL* (when *Validation

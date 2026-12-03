@@ -80,7 +80,11 @@ def write_kits(departments, scrutins, output_dir, state, stamp, link=""):
                 log.warning("No scrutin for department %s: no workbook", department["Numero"])
             continue
         name = file_name(department, stamp)
-        build_workbook(f"{department['Numero']} – {department['Nom']}", by_type, extra_rows=EXTRA_ROWS).save(
+        if not department.get("Email"):
+            log.warning("Department %s: no group mailbox (column email_groupe) — « à compléter » in the workbook",
+                        department["Numero"])
+        build_workbook(f"{department['Numero']} – {department['Nom']}", by_type, extra_rows=EXTRA_ROWS,
+                       group_email=department.get("Email")).save(
             os.path.join(output_dir, "kits", name))
         state[str(department["Numero"]).upper()] = {
             "Numero": department["Numero"], "Nom": department["Nom"], "file": name, "link": link,

@@ -24,20 +24,26 @@ from config import (
     COL_CAP_TYPE,
     COL_COLLECTIVITE_DEPARTMENT,
     COL_COLLECTIVITE_NAME,
+    COL_COLLECTIVITE_TYPE,
     COL_DEPARTMENT,
     COL_DEPT_NAME,
     COL_DEPT_NUMBER,
+    COL_GROUP_EMAIL,
     COL_ORGANIZER,
     COL_ORGANIZER_NAME,
     COL_SCRUTIN,
+    COL_TYPE_ACRONYM,
     COL_UUID,
     COL_VALIDATE_DGCL,
+    COLLECTIVITE_TYPES_TABLE,
     COLLECTIVITES_TABLE,
     DEPARTMENTS_TABLE,
     FILE_PREFIX,
+    GROUP_EMAIL_MISSING,
     ORG,
     SCRUTIN_TABLES,
     SERVER,
+    SUPPORT_TECH_EMAIL,
     TABLE_PAUSE_SECONDS,
     TIMEOUT,
 )
@@ -47,11 +53,11 @@ log = logging.getLogger("pca")
 TYPES = list(SCRUTIN_TABLES)  # ["CST", "CCP", "CAP"]: one sheet each
 GENDER_SHEET = "CST données genrées"
 
-# Trade unions, in the order of the Grist form: (Grist column, label)
+# Trade unions, alphabetical order with DIVERS last, same in every sheet: (Grist column, label as in Grist)
 UNIONS = [
-    ("CFDT", "CFDT"), ("CFTC", "CFTC"), ("CGC", "CGC"), ("CGT", "CGT"), ("FAFPT", "FA-FPT"),
-    ("FGAF", "FGAF"), ("FO", "FO"), ("FSU", "FSU"), ("SUD_SOLIDAIRES", "SUD SOLIDAIRES"),
-    ("UNSA", "UNSA"), ("SAFPT", "SAFPT"), ("SNSPP_PATS", "SNSPP-PATS"), ("DIVERS", "DIVERS"),
+    ("CFDT", "CFDT"), ("CGC", "CFE-CGC"), ("CFTC", "CFTC"), ("CGT", "CGT"), ("FAFPT", "FAFPT"),
+    ("FGAF", "FGAF"), ("FO", "FO"), ("FSU", "FSU"), ("SAFPT", "SAFPT"), ("SNSPP_PATS", "SNSPP-PATS"),
+    ("SUD_SOLIDAIRES", "SUD SOLIDAIRES"), ("UNSA", "UNSA"), ("DIVERS", "DIVERS"),
 ]
 NUMBERS = ["Inscrits", "Votants", "Blancs", "Nuls", "Exprimes"] + [code for code, _ in UNIONS]
 YES_NO_FIELDS = ["Absence_de_candidat", "Vote_electronique", "Avec_liste_commune", "Avec_divergence_PV"]  # Grist Bool columns, "Oui" / "Non" in the workbook
@@ -78,6 +84,7 @@ def grist_value(row, key):
 
 # --- Workbook columns ------------------------------------------------------------
 # (key, Excel header, kind) — kind: "id" / "txt" = prefilled and locked, "yes_no" = list, "int" = number typed,
+# "pct" = percentage typed (decimals allowed),
 # "total" / "check" = formulas, "free" = free text, "grist_flag" = Oui / Non read from Grist, locked,
 # "dgcl_yes_no" / "dgcl_free" = grey columns reserved to the DGCL agents (validation and comment),
 # "stamp" / "dgcl_stamp" = timestamps set once by a formula (see stamp_formula)
@@ -87,11 +94,12 @@ DGCL_COLUMNS = [
     ("Horodatage_DGCL", "Horodatage validation DGCL (automatique)", "dgcl_stamp"),
 ]
 STAMP_FORMAT = "DD/MM/YYYY HH:MM"
+COL_TYPE = "Type_collectivite"  # acronym of the type of the organizer (read in Grist, see read_grist_file)
 
 
 def result_columns(scrutin_type):
-    # Scrutin first (frozen column); ID Grist, collectivité and UUID at the end, for readability
-    cols = [(COL_SCRUTIN, "Scrutin", "txt")]
+    # Collectivité first (frozen column), then its type; scrutin name, ID Grist and UUID at the end
+    cols = [("Collectivite", "Collectivité organisatrice", "txt"), (COL_TYPE, "Type de collectivité (sigle)", "txt")]
     if scrutin_type == "CAP":
         cols.append((COL_CAP_TYPE, "Type de CAP", "txt"))
     cols += [
@@ -114,16 +122,16 @@ def result_columns(scrutin_type):
         ("Commentaire", "Commentaire préfecture", "free"),
         ("Horodatage_prefecture", "Horodatage saisie préfecture (automatique)", "stamp"),
         *DGCL_COLUMNS,
+        (COL_SCRUTIN, "Scrutin", "txt"),
         ("id", "ID Grist (ne pas modifier)", "id"),
-        ("Collectivite", "Collectivité organisatrice", "txt"),
         (COL_UUID, "UUID (ne pas modifier)", "id"),
     ]
     return cols
 
 
 def gender_columns():
-    cols = [(COL_SCRUTIN, "Scrutin CST", "txt"),
-            ("Femmes", "Effectifs : % femmes", "int"), ("Hommes", "Effectifs : % hommes", "int")]
+    cols = [("Collectivite", "Collectivité organisatrice", "txt"), (COL_TYPE, "Type de collectivité (sigle)", "txt"),
+            ("Femmes", "Effectifs : % femmes", "pct"), ("Hommes", "Effectifs : % hommes", "pct")]
     for code, label in UNIONS:
         cols += [
             (f"Titulaires_{code}_Femmes", f"{label} titulaires F", "int"),
@@ -131,9 +139,10 @@ def gender_columns():
             (f"Suppleants_{code}_Femmes", f"{label} suppléants F", "int"),
             (f"Suppleants_{code}_Hommes", f"{label} suppléants H", "int"),
         ]
+    cols.append(("Controle", "Contrôle (automatique)", "check"))
     cols.append(("Commentaire", "Commentaire préfecture", "free"))
+    cols.append((COL_SCRUTIN, "Scrutin CST", "txt"))
     cols.append(("id", "ID Grist (ne pas modifier)", "id"))
-    cols.append(("Collectivite", "Collectivité organisatrice", "txt"))
     cols.append((COL_UUID, "UUID (ne pas modifier)", "id"))
     return cols
 
@@ -158,21 +167,31 @@ UNLOCKED = Protection(locked=False)
 # --- Workbook ----------------------------------------------------------------------
 
 
+def gender_check_formula(letters, row):
+    """Gender data: % women + % men = 100 (CC_donnees_genrees_total_effectif in Grist)."""
+    women, men = f"{letters['Femmes']}{row}", f"{letters['Hommes']}{row}"
+    return (f'=IF(COUNT({women},{men})=0,"À saisir",'
+            f'IF(ROUND(N({women})+N({men}),2)<>100,"% femmes + % hommes ≠ 100. ","OK"))')
+
+
 def check_formula(letters, row, scrutin_type):
     """Excel formula showing OK, À saisir or the list of inconsistencies (same rules as the CC_* columns in Grist)."""
+    if scrutin_type is None:
+        return gender_check_formula(letters, row)
     c = lambda key: f"{letters[key]}{row}"
     unions = ",".join(c(code) for code, _ in UNIONS)
     typed = f"COUNT({c('Inscrits')},{c('Votants')},{c('Blancs')},{c('Nuls')},{c('Exprimes')},{unions})"
+    pv_sent = f'OR({c("PV_importe_grist")}="Oui",{c("PV_envoye_mail")}="Oui")'
     errors = (
         f'IF({c("Votants")}>{c("Inscrits")},"Votants > inscrits. ","")'
         f'&IF({c("Blancs")}+{c("Nuls")}+{c("Exprimes")}<>{c("Votants")},"Blancs + nuls + exprimés ≠ votants. ","")'
         f'&IF({c("TOTAL")}<>{c("Exprimes")},"Total des voix ≠ exprimés. ","")'
         f'&IF(COUNT({c("Inscrits")},{c("Votants")},{c("Blancs")},{c("Nuls")},{c("Exprimes")})<5,"Champ obligatoire vide. ","")'
-        f'&IF(AND({c("PV_importe_grist")}<>"Oui",{c("PV_envoye_mail")}<>"Oui"),"PV non envoyé. ","")'
+        f'&IF(NOT({pv_sent}),"PV non envoyé. ","")'
     )
     no_candidate = (
         f'IF(AND({c("Inscrits")}>0,COUNT({c("Votants")},{c("Blancs")},{c("Nuls")},{c("Exprimes")},{unions})=0),'
-        f'"OK (carence)","Carence : saisir uniquement les inscrits. ")'
+        f'IF({pv_sent},"OK (carence)","PV carence à envoyer. "),"Carence : saisir uniquement les inscrits. ")'
     )
     return (
         f'=IF(AND({typed}=0,{c("Absence_de_candidat")}<>"Oui"),"À saisir",'
@@ -206,14 +225,18 @@ def fill_sheet(ws, columns, rows, scrutin_type=None, empty_rows=0, extra_rows=0)
         cell.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
         cell.border = BORDER
     ws.row_dimensions[1].height = 45
-    ws.freeze_panes = "B2"  # header row and Scrutin column only, so as not to type on the wrong row
+    ws.freeze_panes = "B2"  # header row and Collectivité column only, so as not to type on the wrong row
 
     yes_no = DataValidation(type="list", formula1='"Oui,Non"', allow_blank=True,
                             error="Choisir Oui ou Non", errorTitle="Valeur non valide")
     whole = DataValidation(type="whole", operator="greaterThanOrEqual", formula1="0", allow_blank=True,
                            error="Saisir un nombre entier positif", errorTitle="Valeur non valide")
+    decimal = DataValidation(type="decimal", operator="between", formula1="0", formula2="100", allow_blank=True,
+                             error="Saisir un pourcentage entre 0 et 100 (décimales acceptées)",
+                             errorTitle="Valeur non valide")
     ws.add_data_validation(yes_no)
     ws.add_data_validation(whole)
+    ws.add_data_validation(decimal)
 
     n = max(len(rows), empty_rows) + extra_rows
     for j in range(n):
@@ -252,7 +275,7 @@ def fill_sheet(ws, columns, rows, scrutin_type=None, empty_rows=0, extra_rows=0)
             else:
                 cell.fill = INPUT
                 cell.protection = UNLOCKED
-                if source and kind in ("int", "yes_no"):
+                if source and kind in ("int", "pct", "yes_no"):
                     # Values already typed in Grist are kept: the prefecture only completes or corrects them
                     cell.value = grist_value(source, key)
 
@@ -262,6 +285,8 @@ def fill_sheet(ws, columns, rows, scrutin_type=None, empty_rows=0, extra_rows=0)
                 yes_no.add(f"{letters[key]}2:{letters[key]}{n + 1}")
             elif kind == "int":
                 whole.add(f"{letters[key]}2:{letters[key]}{n + 1}")
+            elif kind == "pct":
+                decimal.add(f"{letters[key]}2:{letters[key]}{n + 1}")
 
     for i, (key, _, kind) in enumerate(columns, start=1):
         ws.column_dimensions[get_column_letter(i)].width = (
@@ -282,6 +307,7 @@ def fill_sheet(ws, columns, rows, scrutin_type=None, empty_rows=0, extra_rows=0)
     ws.protection.autoFilter = False
     ws.protection.sort = False
     ws.protection.formatColumns = False
+    ws.protection.formatRows = False
 
 
 def counter_formulas(scrutin_type, row_count):
@@ -296,7 +322,17 @@ def counter_formulas(scrutin_type, row_count):
     return typed, expected
 
 
-def instructions_sheet(ws, department_label, counts, row_counts):
+def instruction_row_height(text, style):
+    """Height of a row of the instructions sheet: LibreOffice and Excel do not adjust it to wrapped text."""
+    if not text or str(text).startswith("="):
+        return None
+    per_line = 100 if style in ("title", "bold", "counter") else 115  # characters on one line of column A
+    lines = sum(max(1, -(-len(part) // per_line)) for part in str(text).split("\n"))
+    return (18 if style in ("title", "bold", "counter") else 15) * lines + 3
+
+
+def instructions_sheet(ws, department_label, counts, row_counts, group_email=None):
+    group_email = group_email or GROUP_EMAIL_MISSING
     ws.sheet_properties.tabColor = "E1000F"
     cst_typed, cst_expected = counter_formulas("CST", row_counts["CST"])
     lines = [
@@ -315,7 +351,7 @@ def instructions_sheet(ws, department_label, counts, row_counts):
     lines += [
         (f'=IF(AND({cst_expected}>0,{cst_typed}={cst_expected}),'
          f'"✅ Tous les CST sont saisis : continuez avec les CCP et les CAP.",'
-         f'"⏳ Priorité : saisir d\'abord tous les CST (avant le 10/12 à midi).")', "alert"),
+         f'"⏳ Priorité : saisir d\'abord tous les CST (avant le vendredi 11/12 à midi).")', "alert"),
         ("", None),
         ("À remplir par la préfecture", "bold"),
         ("Nom du valideur qui envoie le fichier :", "field"),
@@ -323,45 +359,52 @@ def instructions_sheet(ws, department_label, counts, row_counts):
         ("Date et heure d'envoi :", "field"),
         ("", None),
         ("Calendrier", "bold"),
-        ("• CST : avant le jeudi 10/12 à midi.", None),
-        ("• CCP et CAP : avant le jeudi 10/12 à 18 h.", None),
+        ("• CST : avant le vendredi 11/12 à 12 h.", None),
+        ("• CCP et CAP : avant le vendredi 11/12 à 18 h.", None),
         ("• Données genrées des CST : en dernier, jusqu'au 18/12.", None),
         ("• La DGCL contrôle et valide ensuite les résultats avec les PV (avant le samedi 12/12 au soir).", None),
         ("• Une fois le PCA déclenché pour votre département, on reste sur ce fichier jusqu'au bout : ne saisissez plus dans Grist, même s'il revient, sauf consigne écrite de la DGCL.", None),
         ("", None),
+        ("Contacts", "bold"),
+        (f"• Support métier (votre groupe DGCL) : {group_email} — envoi du fichier et des PV, questions sur les résultats et les divergences.", None),
+        (f"• Support technique : {SUPPORT_TECH_EMAIL} — problème avec le fichier Excel (ouverture, formules, verrouillage).", None),
+        ("", None),
         ("Comment remplir", "bold"),
         ("1. PRIORITÉ AUX CST : saisissez d'abord tous les CST (onglet CST), puis les CCP et les CAP.", None),
-        ("2. Un onglet par type de scrutin (CST, CCP, CAP). Chaque ligne est un scrutin de votre département, déjà inscrit.", None),
+        ("2. Un onglet par type de scrutin (CST, CCP, CAP). Chaque ligne est un scrutin de votre département, déjà inscrit : la collectivité organisatrice et son type sont dans les premières colonnes, le nom du scrutin en fin de ligne.", None),
         ("3. Les valeurs déjà saisies dans Grist (inscrits, votants, voix, carence, vote électronique, liste commune, divergence PV) sont reprises dans les cases jaunes : vérifiez-les et complétez, sans les ressaisir. La colonne grise « PV importé sur Grist » indique si le PV était déjà joint dans Grist avant le PCA : elle n'est pas modifiable.", None),
         ("4. Ne remplissez que les cases jaunes. Ne supprimez pas de ligne, ne modifiez pas les scrutins existants, n'ajoutez pas de colonne, ne renommez pas les onglets.", None),
-        ("5. Un scrutin manque ? Saisissez-le dans une des lignes vides en bas de l'onglet : nom du scrutin (ex. « CST par Commune de Caen - 14 »), type de CAP pour les CAP, les résultats, puis la collectivité organisatrice (avant-dernière colonne). Expliquez l'ajout dans « Commentaire préfecture ».", None),
+        ("5. Un scrutin manque ? Saisissez-le dans une des lignes vides en bas de l'onglet : collectivité organisatrice (1re colonne), type de collectivité, type de CAP pour les CAP, les résultats, puis le nom du scrutin dans la colonne « Scrutin » en fin de ligne (ex. « CST par Commune de Caen - 14 »). Expliquez l'ajout dans « Commentaire préfecture ».", None),
         ("6. Recopiez les chiffres dans l'ordre du PV : Inscrits → Votants → Blancs → Nuls → Exprimés → voix par organisation syndicale.", None),
-        ("7. Carence (aucune liste déposée) : mettez « Oui » dans « Absence de candidat », saisissez uniquement les inscrits.", None),
+        ("7. Carence (aucune liste déposée) : mettez « Oui » dans « Absence de candidat », saisissez uniquement les inscrits et envoyez le PV de carence (« PV envoyé par mail » = Oui). Le contrôle affiche alors « OK (carence) ».", None),
         ("8. « Avec liste commune » : « Oui » si le scrutin comporte au moins une liste de candidature commune.", None),
         ("9. « Divergence PV » : « Oui » en cas de correction ou d'information divergente du PV de résultat transmis. Expliquez-la dans « Commentaire préfecture ».", None),
-        ("10. La colonne « Contrôle » devient verte (OK) ou rouge (incohérence à vérifier sur le PV). Un résultat rouge peut être envoyé s'il correspond bien au PV : expliquez-le dans « Commentaire préfecture ».", None),
+        ("10. La colonne « Contrôle (automatique) » affiche « OK » ou la liste des incohérences (selon votre tableur, les couleurs peuvent ne pas s'afficher : fiez-vous au texte). Aucun fichier ne doit être envoyé avec un contrôle actif : avant chaque envoi, le valideur vérifie que toutes les lignes saisies affichent « OK » ou « OK (carence) ». Les messages sur le PV disparaissent quand vous mettez « Oui » dans « PV envoyé par mail ». Si un autre contrôle reste actif alors que vous avez bien recopié le PV, corrigez vous-même les données pour lever le contrôle (elles divergeront alors du PV), expliquez la correction dans « Commentaire préfecture » et mettez « Oui » dans « Divergence PV ».", None),
         ("11. Les colonnes « Horodatage » se remplissent toutes seules (date et heure de la saisie de la ligne, puis de la validation DGCL) : n'y touchez pas.", None),
-        ("12. Données genrées des CST : onglet « CST données genrées », en dernier (jusqu'au 18/12).", None),
+        ("12. Données genrées des CST : onglet « CST données genrées », en dernier (jusqu'au 18/12). % femmes + % hommes doit faire 100 (décimales acceptées, ex. 33,33) : la colonne « Contrôle (automatique) » le vérifie.", None),
         ("13. Les colonnes grises « réservé DGCL » (Validation DGCL, Commentaire DGCL, Horodatage validation DGCL) sont remplies par la DGCL lors de son contrôle : n'y touchez pas.", None),
         ("", None),
         ("Comment envoyer le fichier", "bold"),
         ("• Seul le valideur de la préfecture envoie le fichier. Son envoi vaut validation de la préfecture ; la DGCL contrôle ensuite chaque scrutin avec son PV.", None),
-        ("• Envoi à : [boîte mail PCA de votre groupe DGCL — à compléter] — objet : « PCA résultats – <n° département> – envoi <n> ».", None),
+        (f"• Envoi à : {group_email} — objet : « PCA résultats – <n° département> – envoi <n> ».", None),
         ("• Jeudi 10/12 : un seul envoi, dès que tout est saisi ou au plus tard en fin de journée.", None),
         ("• Vendredi 11/12 : un envoi par heure environ à partir de 9 h, en ajoutant « _envoi2 », « _envoi3 »… à la fin du nom du fichier.", None),
         ("• Le fichier le plus récent fait foi : gardez le même fichier et complétez-le à chaque envoi.", None),
         ("• Ne modifiez jamais le début du nom du fichier. Vous pouvez seulement ajouter à la fin « _envoi2 », « _envoi3 »…", None),
         ("", None),
         ("Les PV", "bold"),
-        ("• Un PDF par scrutin, nommé EXACTEMENT comme la colonne « Scrutin » du fichier, suivi de .pdf :", None),
+        ("• Un PDF par scrutin, nommé EXACTEMENT comme la colonne « Scrutin » du fichier (en fin de ligne), suivi de .pdf :", None),
         ("   CST par CC LIEUVIN PAYS D'AUGE - 27.pdf   ·   CAP B par CDG 14 - 14.pdf", "code"),
         ("• Deuxième envoi d'un même PV : ajoutez « _envoi2 » à la fin du nom.", None),
-        ("• Envoyez-les à la même boîte que le fichier — objet : « PCA PV – <nom du scrutin> ». 10 Mo de pièces jointes au maximum par mail.", None),
-        ("• Mettez « Oui » dans la colonne « PV envoyé par mail ». Les PV passent APRÈS les résultats : n'attendez jamais les PV pour envoyer le fichier.", None),
+        (f"• Envoyez-les à la même boîte que le fichier ({group_email}) — objet : « PCA PV – <nom du scrutin> ». 10 Mo de pièces jointes au maximum par mail.", None),
+        ("• L'envoi du PV et du tableau vaut validation de la préfecture. Mettez « Oui » dans la colonne « PV envoyé par mail » pour confirmer que le PV a bien été transmis.", None),
     ]
     for i, (text, style) in enumerate(lines, start=1):
         cell = ws.cell(row=i, column=1, value=text)
         cell.alignment = Alignment(wrap_text=True, vertical="top")
+        height = instruction_row_height(text, style)
+        if height:
+            ws.row_dimensions[i].height = height
         if style == "counter":
             cell.font = Font(bold=True, size=12)
         elif style == "title":
@@ -379,9 +422,12 @@ def instructions_sheet(ws, department_label, counts, row_counts):
     ws.column_dimensions["A"].width = 120
     ws.column_dimensions["B"].width = 40
     ws.protection.sheet = True
+    # Rows and columns can still be resized (the text stays protected)
+    ws.protection.formatRows = False
+    ws.protection.formatColumns = False
 
 
-def build_workbook(department_label, by_type, empty_rows=0, extra_rows=0):
+def build_workbook(department_label, by_type, empty_rows=0, extra_rows=0, group_email=None):
     wb = Workbook()
     # The timestamp formulas refer to their own cell: iterative calculation, kept in the file (Excel, LibreOffice)
     wb.calculation.iterate = True
@@ -389,7 +435,7 @@ def build_workbook(department_label, by_type, empty_rows=0, extra_rows=0):
     wb.calculation.iterateDelta = 0.001
     counts = {t: len(by_type.get(t, [])) for t in TYPES}
     row_counts = {t: max(counts[t], empty_rows) + extra_rows for t in TYPES}
-    instructions_sheet(wb.active, department_label, counts, row_counts)
+    instructions_sheet(wb.active, department_label, counts, row_counts, group_email)
     wb.active.title = "Mode d'emploi"
     for scrutin_type in TYPES:
         fill_sheet(wb.create_sheet(scrutin_type), result_columns(scrutin_type), by_type.get(scrutin_type, []),
@@ -463,14 +509,24 @@ def read_grist_file(path):
     if missing:
         con.close()
         raise ValueError("the Grist document does not have the expected structure, missing: " + ", ".join(missing))
+    # Optional columns: mailbox of the group (email_groupe), type of the collectivité (acronym)
+    columns_of = lambda table: {r[1] for r in con.execute(f'pragma table_info("{table}")')}
+    email = f'"{COL_GROUP_EMAIL}"' if COL_GROUP_EMAIL in columns_of(DEPARTMENTS_TABLE) else "null"
+    has_type = (COL_COLLECTIVITE_TYPE in columns_of(COLLECTIVITES_TABLE)
+                and COL_TYPE_ACRONYM in columns_of(COLLECTIVITE_TYPES_TABLE))
+    type_select = f't."{COL_TYPE_ACRONYM}"' if has_type else "null"
+    type_join = (f'left join "{COLLECTIVITE_TYPES_TABLE}" t on t.id = c."{COL_COLLECTIVITE_TYPE}"'
+                 if has_type else "")
     con.row_factory = lambda cur, row: {d[0]: decode(x) for d, x in zip(cur.description, row)}
     departments = [dict(r) for r in con.execute(
-        f'select id, "{COL_DEPT_NUMBER}" as Numero, "{COL_DEPT_NAME}" as Nom from "{DEPARTMENTS_TABLE}" order by 2')]
+        f'select id, "{COL_DEPT_NUMBER}" as Numero, "{COL_DEPT_NAME}" as Nom, {email} as Email '
+        f'from "{DEPARTMENTS_TABLE}" order by 2')]
     scrutins = {}
     for scrutin_type, table in SCRUTIN_TABLES.items():
         scrutins[scrutin_type] = [dict(r) for r in con.execute(f"""
-            select s.*, c."{COL_COLLECTIVITE_NAME}" as Collectivite, s."{COL_DEPARTMENT}" as dep_id
-            from "{table}" s left join "{COLLECTIVITES_TABLE}" c on c.id = s."{COL_ORGANIZER}"
+            select s.*, c."{COL_COLLECTIVITE_NAME}" as Collectivite, {type_select} as {COL_TYPE},
+                   s."{COL_DEPARTMENT}" as dep_id
+            from "{table}" s left join "{COLLECTIVITES_TABLE}" c on c.id = s."{COL_ORGANIZER}" {type_join}
             order by s."{COL_SCRUTIN}" """)]
     con.close()
     return departments, scrutins
@@ -533,7 +589,8 @@ def download_document(session, doc_id, path):
 def read_department_rows(session, doc_id, number):
     """Read in an online document the rows of ONE department only (filter on COL_DEPARTMENT, as sync_data),
     without downloading the document. Same return format as read_grist_file, departments reduced to it."""
-    departments = [{"id": r["id"], "Numero": r["fields"].get(COL_DEPT_NUMBER), "Nom": r["fields"].get(COL_DEPT_NAME)}
+    departments = [{"id": r["id"], "Numero": r["fields"].get(COL_DEPT_NUMBER), "Nom": r["fields"].get(COL_DEPT_NAME),
+                    "Email": r["fields"].get(COL_GROUP_EMAIL)}
                    for r in fetch_records(session, doc_id, DEPARTMENTS_TABLE)]
     matching = [d for d in departments if str(d["Numero"]).upper() == str(number).upper()]
     if not matching:
@@ -541,9 +598,19 @@ def read_department_rows(session, doc_id, number):
     department = matching[0]
     # Names of the collectivités of the department (same label as when reading a .grist file)
     time.sleep(TABLE_PAUSE_SECONDS)
-    names = {r["id"]: r["fields"].get(COL_COLLECTIVITE_NAME)
-             for r in fetch_records(session, doc_id, COLLECTIVITES_TABLE,
-                                    {COL_COLLECTIVITE_DEPARTMENT: [department["id"]]})}
+    collectivites = fetch_records(session, doc_id, COLLECTIVITES_TABLE,
+                                  {COL_COLLECTIVITE_DEPARTMENT: [department["id"]]})
+    names = {r["id"]: r["fields"].get(COL_COLLECTIVITE_NAME) for r in collectivites}
+    # Type of the collectivité (acronym): optional, left empty if the reference table cannot be read
+    acronyms = {}
+    if collectivites and COL_COLLECTIVITE_TYPE in collectivites[0]["fields"]:
+        time.sleep(TABLE_PAUSE_SECONDS)
+        try:
+            acronyms = {r["id"]: r["fields"].get(COL_TYPE_ACRONYM)
+                        for r in fetch_records(session, doc_id, COLLECTIVITE_TYPES_TABLE)}
+        except requests.RequestException as exc:
+            log.warning("Types of collectivités not read (%s): column left empty", describe_error(exc))
+    types = {r["id"]: acronyms.get(r["fields"].get(COL_COLLECTIVITE_TYPE)) for r in collectivites}
     scrutins = {}
     for scrutin_type, table in SCRUTIN_TABLES.items():
         time.sleep(TABLE_PAUSE_SECONDS)
@@ -558,6 +625,7 @@ def read_department_rows(session, doc_id, number):
             row["id"] = record["id"]
             # Organizer outside the department (rare): name from the display column
             row["Collectivite"] = names.get(row.get(COL_ORGANIZER)) or row.get(COL_ORGANIZER_NAME)
+            row[COL_TYPE] = types.get(row.get(COL_ORGANIZER))
             row["dep_id"] = department["id"]
             rows.append(row)
         scrutins[scrutin_type] = sorted(rows, key=lambda r: str(r.get(COL_SCRUTIN) or ""))
