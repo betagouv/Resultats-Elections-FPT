@@ -44,7 +44,7 @@ uv run --env-file .env scripts/add-national-pj-to-pref/restore_attachments.py \
 | `--folder`   | Folder with the `.tar` archives (all are uploaded) |
 | `--dry-run`  | Only check access to each doc, upload nothing      |
 
-For each document, the script waits 15 seconds between two archive uploads
+For each document, the script waits 5 seconds between two archive uploads
 (`COOLDOWN_SECONDS` in the script), to avoid overloading the Grist server.
 
 ## Errors

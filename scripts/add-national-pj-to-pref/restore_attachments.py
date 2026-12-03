@@ -19,7 +19,7 @@ log = logging.getLogger("restore_attachments")
 CHECK_TIMEOUT = 30
 UPLOAD_TIMEOUT = 600
 SERVER = "https://grist.numerique.gouv.fr"
-COOLDOWN_SECONDS = 15  # pause between two archive uploads
+COOLDOWN_SECONDS = 5  # pause between two archive uploads
 
 
 def read_doc_ids(path):
