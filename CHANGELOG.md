@@ -1,5 +1,6 @@
 # Changelog
 
+- fix(Script): Réduis le temps d'attente entre chaque fichier à uploader [#120](https://github.com/betagouv/Resultats-Elections-FPT/pull/120)
 - fix(Script): diverses améliorations pour la synchronisation nationale [#116](https://github.com/betagouv/Resultats-Elections-FPT/pull/116)
 - fix(Script): améliore les logs en indiquant le numéro du cron associé [#115](https://github.com/betagouv/Resultats-Elections-FPT/pull/115)
 - feat(Script sync): permettre d'utiliser un même document pour plusieurs départements [#114](https://github.com/betagouv/Resultats-Elections-FPT/pull/114)
