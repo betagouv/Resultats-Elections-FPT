@@ -32,7 +32,6 @@ COL_ORGANIZER = "Collectivite_organisatrice"  # Ref:Table_collectivites
 COL_DEPARTMENT = "Collectivite_organisatrice__Prefecture"  # Ref:Referentiel_departements, filters the rows
 COL_ORGANIZER_NAME = "Collectivite_organisatrice__Nom_de_collectivite"  # fallback for the organizer name
 COL_CAP_TYPE = "Type_de_CAP"
-COL_VALIDATE_PREF = "Validation_prefecture"
 COL_VALIDATE_DGCL = "Validation_DGCL"  # Bool: prefilled in the workbooks
 
 # --- Instructions sheet ----------------------------------------------------

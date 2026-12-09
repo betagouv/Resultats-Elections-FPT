@@ -311,15 +311,21 @@ def fill_sheet(ws, columns, rows, scrutin_type=None, empty_rows=0, extra_rows=0)
 
 
 def counter_formulas(scrutin_type, row_count):
-    """(typed, expected) formulas for « CST saisis : x / y », from the ID and Contrôle columns of the sheet."""
+    """(ok, typed, expected) formulas for « CST OK : x / y · z en erreur », from the ID and Contrôle columns.
+
+    ok: Contrôle is « OK » or « OK (carence) »; typed: Contrôle is no longer « À saisir » (OK or in error).
+    """
     keys = [key for key, _, _ in result_columns(scrutin_type)]
     check = get_column_letter(keys.index("Controle") + 1)
     ident = get_column_letter(keys.index("id") + 1)  # ID Grist: only the scrutins from Grist are counted
     last = max(row_count, 1) + 1
     sheet = f"'{scrutin_type}'!"
-    typed = f'COUNTIFS({sheet}${ident}$2:${ident}${last},"<>",{sheet}${check}$2:${check}${last},"<>À saisir")'
+    ids = f'{sheet}${ident}$2:${ident}${last},"<>"'
+    checks = f"{sheet}${check}$2:${check}${last}"
+    ok = f'COUNTIFS({ids},{checks},"OK*")'
+    typed = f'COUNTIFS({ids},{checks},"<>À saisir")'
     expected = f"COUNTA({sheet}${ident}$2:${ident}${last})"
-    return typed, expected
+    return ok, typed, expected
 
 
 def instruction_row_height(text, style):
@@ -334,7 +340,7 @@ def instruction_row_height(text, style):
 def instructions_sheet(ws, department_label, counts, row_counts, group_email=None):
     group_email = group_email or GROUP_EMAIL_MISSING
     ws.sheet_properties.tabColor = "E1000F"
-    cst_typed, cst_expected = counter_formulas("CST", row_counts["CST"])
+    cst_ok, cst_typed, cst_expected = counter_formulas("CST", row_counts["CST"])
     lines = [
         ("PLAN DE CONTINUITÉ — REMONTÉE DES RÉSULTATS DES ÉLECTIONS PROFESSIONNELLES FPT", "title"),
         ("⚠️ À N'UTILISER QUE SUR CONSIGNE ÉCRITE DE LA DGCL (mail « Déclenchement du PCA »).", "alert"),
@@ -346,12 +352,17 @@ def instructions_sheet(ws, department_label, counts, row_counts, group_email=Non
         ("Où en êtes-vous ?", "bold"),
     ]
     for scrutin_type in TYPES:
-        typed, expected = counter_formulas(scrutin_type, row_counts[scrutin_type])
-        lines.append((f'="{scrutin_type} saisis : "&{typed}&" / "&{expected}', "counter"))
+        # Only the rows whose Contrôle is OK are counted: a row in error is not done yet
+        ok, typed, expected = counter_formulas(scrutin_type, row_counts[scrutin_type])
+        lines.append((f'="{scrutin_type} contrôlés OK : "&{ok}&" / "&{expected}'
+                      f'&IF({typed}-{ok}>0," · "&({typed}-{ok})&" en erreur","")', "counter"))
     lines += [
-        (f'=IF(AND({cst_expected}>0,{cst_typed}={cst_expected}),'
-         f'"✅ Tous les CST sont saisis : continuez avec les CCP et les CAP.",'
-         f'"⏳ Priorité : saisir d\'abord tous les CST (avant le vendredi 11/12 à midi).")', "alert"),
+        (f'=IF(AND({cst_expected}>0,{cst_ok}={cst_expected}),'
+         f'"✅ Tous les CST sont saisis et contrôlés OK : continuez avec les CCP et les CAP.",'
+         f'IF(AND({cst_expected}>0,{cst_typed}={cst_expected}),'
+         f'"⚠️ Tous les CST sont saisis, mais "&({cst_typed}-{cst_ok})&" sont en erreur : corrigez-les '
+         f'(colonne « Contrôle ») avant de passer aux CCP et aux CAP.",'
+         f'"⏳ Priorité : saisir d\'abord tous les CST (avant le vendredi 11/12 à midi)."))', "alert"),
         ("", None),
         ("À remplir par la préfecture", "bold"),
         ("Nom du valideur qui envoie le fichier :", "field"),
@@ -381,7 +392,7 @@ def instructions_sheet(ws, department_label, counts, row_counts, group_email=Non
         ("9. « Divergence PV » : « Oui » en cas de correction ou d'information divergente du PV de résultat transmis. Expliquez-la dans « Commentaire préfecture ».", None),
         ("10. La colonne « Contrôle (automatique) » affiche « OK » ou la liste des incohérences (selon votre tableur, les couleurs peuvent ne pas s'afficher : fiez-vous au texte). Aucun fichier ne doit être envoyé avec un contrôle actif : avant chaque envoi, le valideur vérifie que toutes les lignes saisies affichent « OK » ou « OK (carence) ». Les messages sur le PV disparaissent quand vous mettez « Oui » dans « PV envoyé par mail ». Si un autre contrôle reste actif alors que vous avez bien recopié le PV, corrigez vous-même les données pour lever le contrôle (elles divergeront alors du PV), expliquez la correction dans « Commentaire préfecture » et mettez « Oui » dans « Divergence PV ».", None),
         ("11. Les colonnes « Horodatage » se remplissent toutes seules (date et heure de la saisie de la ligne, puis de la validation DGCL) : n'y touchez pas.", None),
-        ("12. Données genrées des CST : onglet « CST données genrées », en dernier (jusqu'au 18/12). % femmes + % hommes doit faire 100 (décimales acceptées, ex. 33,33) : la colonne « Contrôle (automatique) » le vérifie.", None),
+        ("12. Données genrées des CST : onglet « CST données genrées », en dernier (jusqu'au 18/12). % femmes + % hommes doit faire 100 (décimales acceptées, ex. 33,33) : la colonne « Contrôle (automatique) » le vérifie. Pour un CST ajouté dans l'onglet CST (consigne 5), utilisez une des lignes vides en bas de cet onglet : collectivité organisatrice, puis le nom du scrutin recopié à l'identique dans la colonne « Scrutin CST ».", None),
         ("13. Les colonnes grises « réservé DGCL » (Validation DGCL, Commentaire DGCL, Horodatage validation DGCL) sont remplies par la DGCL lors de son contrôle : n'y touchez pas.", None),
         ("", None),
         ("Comment envoyer le fichier", "bold"),
@@ -440,7 +451,7 @@ def build_workbook(department_label, by_type, empty_rows=0, extra_rows=0, group_
     for scrutin_type in TYPES:
         fill_sheet(wb.create_sheet(scrutin_type), result_columns(scrutin_type), by_type.get(scrutin_type, []),
                    scrutin_type, empty_rows, extra_rows)
-    fill_sheet(wb.create_sheet(GENDER_SHEET), gender_columns(), by_type.get("CST", []), None, empty_rows)
+    fill_sheet(wb.create_sheet(GENDER_SHEET), gender_columns(), by_type.get("CST", []), None, empty_rows, extra_rows)
     return wb
 
 

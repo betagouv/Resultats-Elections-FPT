@@ -36,7 +36,8 @@ the evening). The prefectures only add `_envoi2`, `_envoi3`… after them.
 
 - **Mode d'emploi**: instructions aligned on the PCA page (deadlines, sending
   rhythm, PV named exactly like the *Scrutin* column), counters
-  (`CST saisis : x / y`), contacts: *support métier* = the mailbox of the DGCL
+  (`CST contrôlés OK : x / y · z en erreur`: only the rows whose *Contrôle* is `OK`
+  count as done), contacts: *support métier* = the mailbox of the DGCL
   group of the department (column `email_groupe` of `Referentiel_departements`,
   « à compléter » and a warning if empty) and *support technique*
   (`SUPPORT_TECH_EMAIL`, same for everyone). The height of each row is set from
@@ -52,7 +53,8 @@ the evening). The prefectures only add `_envoi2`, `_envoi3`… after them.
   After the scrutins, **20 empty rows** (`EXTRA_ROWS`) where the prefecture can
   type a scrutin missing from Grist (collectivité, type, type of CAP, name; no
   id, no `UUID`);
-- **CST données genrées**: same layout; percentages of women and men accept
+- **CST données genrées**: same layout, with the same empty rows for a CST
+  added by the prefecture; percentages of women and men accept
   decimals and their *Contrôle* checks that they add up to 100.
 
 *Contrôle* shows `OK` or the list of inconsistencies. For a scrutin with no
