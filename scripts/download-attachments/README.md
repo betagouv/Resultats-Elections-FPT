@@ -1,6 +1,6 @@
 # Download Grist attachments
 
-Download the attachments of a list of Grist documents, as a `.tar` and a
+Download the attachments of a list of Grist documents, as a `.tar` or a
 `.zip` archive for each document.
 
 ## Context
@@ -28,6 +28,7 @@ From the root of the repository:
 ```sh
 uv run --env-file .env scripts/download-attachments/download_attachments.py \
   --docs scripts/download-attachments/docs.txt \
+  --format tar \
   [--out-dir out/] \
   [--dry-run]
 ```
@@ -35,25 +36,25 @@ uv run --env-file .env scripts/download-attachments/download_attachments.py \
 | Option      | Description                                                    |
 | ----------- | -------------------------------------------------------------- |
 | `--docs`    | Text file with one docId per line                              |
+| `--format`  | Required: `tar` or `zip`                                       |
 | `--out-dir` | Output folder (default: `output/` next to the script)          |
 | `--dry-run` | Only check access to each doc, download nothing                |
 
-To avoid overloading the Grist server, the script waits (constants at the top
-of the script):
+To get both formats, run the script twice, once with `--format tar` and once
+with `--format zip`.
 
-- 10 seconds between the `.tar` and the `.zip` of a document
-  (`DOWNLOAD_COOLDOWN_SECONDS`),
-- 15 seconds between two documents (`DOC_COOLDOWN_SECONDS`).
+To avoid overloading the Grist server, the script waits 15 seconds between two
+documents (`DOC_COOLDOWN_SECONDS` at the top of the script). A download is
+given up after 120 seconds without receiving any data (`DOWNLOAD_TIMEOUT`).
 
 ## Output
 
-Files are named after the Grist document name:
-`<DocName>-pj.tar` and `<DocName>-pj.zip`.
+Files are named after the Grist document name: `<DocName>-pj.tar` or
+`<DocName>-pj.zip`.
 
 A file with the same name is overwritten: two documents with the same name
 in one run, or a file from an earlier run.
 
 ## Errors
 
-No retry: failed documents are listed at the end of the run, with the format
-that failed. The exit code is 1 if any document failed.
+No retry: failed documents are listed at the end of the run, with the reason. The exit code is 1 if any document failed.

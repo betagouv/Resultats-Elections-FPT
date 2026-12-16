@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["requests==2.34.2"]
 # ///
-"""Download the attachments of a list of Grist documents, as .tar and .zip. See README.md."""
+"""Download the attachments of a list of Grist documents, as .tar or .zip. See README.md."""
 
 import argparse
 import logging
@@ -18,7 +18,6 @@ log = logging.getLogger("download_attachments")
 SERVER = "https://grist.numerique.gouv.fr"
 CHECK_TIMEOUT = 30
 DOWNLOAD_TIMEOUT = 120  # seconds without receiving any data before a download is given up
-DOWNLOAD_COOLDOWN_SECONDS = 10  # pause between the .tar and the .zip download of a doc
 DOC_COOLDOWN_SECONDS = 15  # pause between two docs
 DEFAULT_OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
 
@@ -39,7 +38,7 @@ def check_doc(session, doc_id):
 
 
 def download_archive(session, doc_id, doc_name, fmt, out_dir):
-    """Download the attachments archive of the doc as <doc name>-Attachments.<fmt>. Return its path."""
+    """Download the attachments archive of the doc as <doc name>-pj.<fmt>. Return its path."""
     url = f"{SERVER}/api/docs/{doc_id}/attachments/archive"
     response = session.get(url, params={"format": fmt}, timeout=DOWNLOAD_TIMEOUT)
     response.raise_for_status()
@@ -56,23 +55,22 @@ def describe_error(exc):
 
 
 def print_script_results(doc_ids, failures):
-    """Print how many docs are OK, then each failure (doc_id, format or None, reason)."""
-    # A doc can fail for both formats: count each doc only once.
-    failed_docs = {doc_id for doc_id, _, _ in failures}
+    """Print how many docs are OK, then each failure (doc_id, reason)."""
     total_docs = len(doc_ids)
     print()
-    print(f"{total_docs - len(failed_docs)}/{total_docs} document(s) OK")
+    print(f"{total_docs - len(failures)}/{total_docs} document(s) OK")
     if failures:
         print("\nFailed documents:")
-        for doc_id, fmt, reason in failures:
-            print(f"  {doc_id}{f' (.{fmt})' if fmt else ''}: {reason}")
+        for doc_id, reason in failures:
+            print(f"  {doc_id}: {reason}")
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(
-        description="Download the attachments of a list of Grist documents, as .tar and .zip."
+        description="Download the attachments of a list of Grist documents, as .tar or .zip."
     )
     parser.add_argument("--docs", required=True, help="Text file with one docId per line")
+    parser.add_argument("--format", required=True, choices=FORMATS, help="Archive format to download: tar or zip")
     parser.add_argument("--out-dir", default=DEFAULT_OUT_DIR, help="Output folder (default: output/ next to the script)")
     parser.add_argument("--dry-run", action="store_true", help="Only check access to each doc, download nothing")
     return parser.parse_args(argv)
@@ -102,7 +100,7 @@ def main(argv=None):
     session = requests.Session()
     session.headers["Authorization"] = f"Bearer {api_key}"
 
-    failures = []  # (doc_id, format or None, reason)
+    failures = []  # (doc_id, reason)
     for index, doc_id in enumerate(doc_ids, start=1):
         if index > 1 and not args.dry_run:
             log.info("cooldown %ds before the next doc", DOC_COOLDOWN_SECONDS)
@@ -114,22 +112,18 @@ def main(argv=None):
             log.info("  doc: %s", doc_name)
         except (requests.RequestException, ValueError) as exc:
             log.error("  failed: %s", describe_error(exc))
-            failures.append((doc_id, None, describe_error(exc)))
+            failures.append((doc_id, describe_error(exc)))
             continue
         if args.dry_run:
             continue
 
-        for format_index, fmt in enumerate(FORMATS):
-            if format_index > 0:
-                log.info("  cooldown %ds", DOWNLOAD_COOLDOWN_SECONDS)
-                time.sleep(DOWNLOAD_COOLDOWN_SECONDS)
-            try:
-                path = download_archive(session, doc_id, doc_name, fmt, args.out_dir)
-            except (requests.RequestException, ValueError, OSError) as exc:
-                log.error("  .%s failed: %s", fmt, describe_error(exc))
-                failures.append((doc_id, fmt, describe_error(exc)))
-                continue
-            log.info("  .%s: %s", fmt, os.path.basename(path))
+        try:
+            path = download_archive(session, doc_id, doc_name, args.format, args.out_dir)
+        except (requests.RequestException, ValueError, OSError) as exc:
+            log.error("  download failed: %s", describe_error(exc))
+            failures.append((doc_id, describe_error(exc)))
+            continue
+        log.info("  saved: %s", os.path.basename(path))
 
     print_script_results(doc_ids, failures)
     return 1 if failures else 0
