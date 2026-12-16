@@ -43,7 +43,7 @@ uv run --env-file .env scripts/download-attachments/download_attachments.py \
 To get both formats, run the script twice, once with `--format tar` and once
 with `--format zip`.
 
-To avoid overloading the Grist server, the script waits 15 seconds between two
+To avoid overloading the Grist server, the script waits 8 seconds between two
 documents (`DOC_COOLDOWN_SECONDS` at the top of the script). A download is
 given up after 120 seconds without receiving any data (`DOWNLOAD_TIMEOUT`).
 

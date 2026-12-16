@@ -18,7 +18,7 @@ log = logging.getLogger("download_attachments")
 SERVER = "https://grist.numerique.gouv.fr"
 CHECK_TIMEOUT = 30
 DOWNLOAD_TIMEOUT = 120  # seconds without receiving any data before a download is given up
-DOC_COOLDOWN_SECONDS = 15  # pause between two docs
+DOC_COOLDOWN_SECONDS = 8  # pause between two docs
 DEFAULT_OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
 
 FORMATS = ("tar", "zip")
