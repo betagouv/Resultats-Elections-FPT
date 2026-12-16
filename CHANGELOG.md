@@ -1,5 +1,6 @@
 # Changelog
 
+- feat(Script): télécharge les pjs de chaque document [#121](https://github.com/betagouv/Resultats-Elections-FPT/pull/121)
 - feat(Script): ajoute les scripts de découpage par préfecture [#117](https://github.com/betagouv/Resultats-Elections-FPT/pull/117)
 - fix(Script): Réduis le temps d'attente entre chaque fichier à uploader [#120](https://github.com/betagouv/Resultats-Elections-FPT/pull/120)
 - fix(Script): diverses améliorations pour la synchronisation nationale [#116](https://github.com/betagouv/Resultats-Elections-FPT/pull/116)
