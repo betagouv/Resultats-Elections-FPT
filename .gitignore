@@ -362,7 +362,14 @@ auto-imports.d.ts
 
 # Grist attachments archives (sensitive data)
 *.tar
-scripts/add-national-pj-to-pref/*.txt
+scripts/download-attachments/output/
+
+# Scripts: data files (archives, doc id lists, exports)
+scripts/**/*.zip
+scripts/**/*.tar
+scripts/**/*.txt
+scripts/**/*.csv
+!scripts/requirements.txt
 
 # Python
 __pycache__/
